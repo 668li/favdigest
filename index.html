@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>FavDigest — Your favorites, one a day</title>
+<style>
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{font-family:-apple-system,"Segoe UI",Roboto,"PingFang SC","Microsoft YaHei",sans-serif;background:#f6f7fb;color:#1c1e26;line-height:1.55}
+  header{background:#232946;color:#fff;padding:28px 20px;text-align:center}
+  header h1{font-size:30px;letter-spacing:.5px}
+  header p{opacity:.85;margin-top:6px;font-size:15px}
+  main{max-width:760px;margin:24px auto;padding:0 16px 48px}
+  .card{background:#fff;border-radius:14px;padding:20px;margin-bottom:18px;box-shadow:0 2px 10px rgba(20,24,60,.07)}
+  .card h2{font-size:17px;margin-bottom:10px}
+  .stats{display:flex;gap:12px;text-align:center}
+  .stats div{flex:1;background:#eef0ff;border-radius:10px;padding:12px 4px}
+  .stats b{display:block;font-size:24px;color:#3b3f8f}
+  .stats span{font-size:12px;color:#555}
+  textarea{width:100%;min-height:96px;border:1px solid #d5d8e8;border-radius:10px;padding:10px;font:inherit;font-size:14px;resize:vertical}
+  input[type=text]{width:100%;border:1px solid #d5d8e8;border-radius:10px;padding:10px;font:inherit;font-size:14px;margin-bottom:8px}
+  button{background:#4a4fd8;color:#fff;border:0;border-radius:10px;padding:10px 18px;font:inherit;font-size:14px;cursor:pointer}
+  button:hover{background:#3b3fb8}
+  button.ghost{background:#eef0ff;color:#3b3f8f}
+  .row{display:flex;gap:10px;flex-wrap:wrap;margin-top:12px}
+  #today{border:2px solid #4a4fd8}
+  #todayTitle{font-size:20px;font-weight:700;margin:6px 0}
+  #todayMeta{color:#666;font-size:13px}
+  .action{background:#fff8e6;border-left:4px solid #f5b301;border-radius:8px;padding:12px 14px;margin-top:14px;font-size:14px}
+  ul{list-style:none}
+  li{display:flex;justify-content:space-between;gap:10px;padding:9px 2px;border-bottom:1px solid #eef0f6;font-size:14px}
+  li .tag{font-size:11px;background:#eef0ff;color:#3b3f8f;border-radius:20px;padding:2px 9px;white-space:nowrap}
+  li.done{color:#9aa0b4;text-decoration:line-through}
+  .empty{color:#8a90a6;font-size:14px}
+  footer{text-align:center;color:#8a90a6;font-size:12px;padding-bottom:30px}
+</style>
+</head>
+<body>
+<header>
+  <h1>📚 FavDigest</h1>
+  <p>Saving is not learning. Digest <b>one</b> favorite a day — actually use it.</p>
+</header>
+<main>
+  <section class="card">
+    <div class="stats">
+      <div><b id="sTotal">0</b><span>saved</span></div>
+      <div><b id="sDone">0</b><span>digested</span></div>
+      <div><b id="sLeft">0</b><span>still waiting</span></div>
+      <div><b id="sStreak">0</b><span>day streak</span></div>
+    </div>
+  </section>
+
+  <section class="card" id="today">
+    <h2>🎯 Today's one</h2>
+    <div id="todayBody"><p class="empty">Add some favorites below, then draw today's one.</p></div>
+    <div class="row">
+      <button id="drawBtn">Draw today's one</button>
+      <button id="doneBtn" class="ghost" disabled>✓ I used it — mark digested</button>
+      <button id="skipBtn" class="ghost" disabled>Not today, draw another</button>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>➕ Add favorites</h2>
+    <input type="text" id="oneTitle" placeholder="One title (e.g. How spaced repetition works)">
+    <button id="addOneBtn">Add one</button>
+    <p style="margin:16px 0 8px;font-size:14px;color:#555">…or paste a whole list, one title per line (exported from Bilibili / Douyin / YouTube / your browser):</p>
+    <textarea id="bulk" placeholder="Verilog timing basics&#10;How LDO regulators work&#10;Prompt engineering patterns"></textarea>
+    <div class="row">
+      <button id="addBulkBtn">Import list</button>
+      <button id="demoBtn" class="ghost">Load demo data (915 → sample)</button>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>🗂 Your pile</h2>
+    <ul id="list"></ul>
+    <p class="empty" id="listEmpty">Nothing here yet.</p>
+  </section>
+</main>
+<footer>FavDigest · built for BUILD 4 ALL · your data never leaves this browser (localStorage)</footer>
+
+<script>
+const KEY = "favdigest-v1";
+let state = JSON.parse(localStorage.getItem(KEY) || '{"items":[],"todayId":null,"todayDate":null,"streak":0,"lastDoneDate":null}');
+const $ = id => document.getElementById(id);
+const todayStr = () => new Date().toISOString().slice(0,10);
+
+function save(){ localStorage.setItem(KEY, JSON.stringify(state)); render(); }
+function addTitles(titles){
+  let n = 0;
+  for (const t of titles){
+    const title = t.trim();
+    if (!title) continue;
+    if (state.items.some(i => i.title === title)) continue;
+    state.items.push({id: Date.now() + Math.random(), title, done:false, addedAt: todayStr()});
+    n++;
+  }
+  return n;
+}
+function pending(){ return state.items.filter(i => !i.done); }
+
+function draw(){
+  const pool = pending();
+  if (!pool.length){ alert("Nothing left to digest — pile cleared! 🎉"); return; }
+  // Prefer the oldest saved items first (they've waited longest), with a little randomness.
+  pool.sort((a,b) => a.addedAt < b.addedAt ? -1 : 1);
+  const windowSize = Math.min(pool.length, Math.max(3, Math.ceil(pool.length * 0.2)));
+  const pick = pool[Math.floor(Math.random() * windowSize)];
+  state.todayId = pick.id; state.todayDate = todayStr(); save();
+}
+
+function markDone(){
+  const item = state.items.find(i => i.id === state.todayId);
+  if (!item) return;
+  item.done = true; item.doneAt = todayStr();
+  const yesterday = new Date(Date.now() - 864e5).toISOString().slice(0,10);
+  state.streak = (state.lastDoneDate === yesterday || state.lastDoneDate === todayStr()) ? state.streak + (state.lastDoneDate === todayStr() ? 0 : 1) : 1;
+  state.lastDoneDate = todayStr();
+  state.todayId = null; save();
+}
+
+function actionCard(title){
+  return `<div class="action"><b>5-minute action:</b> open “${title}”, find the single most useful idea, ` +
+    `and write one sentence: <i>“Tomorrow I will use this to ___.”</i> ` +
+    `Then do that one small thing within 24 hours. Done beats saved.</div>`;
+}
+
+function render(){
+  const total = state.items.length, done = state.items.filter(i=>i.done).length;
+  $("sTotal").textContent = total; $("sDone").textContent = done;
+  $("sLeft").textContent = total - done; $("sStreak").textContent = state.streak;
+
+  const item = state.items.find(i => i.id === state.todayId && !i.done);
+  if (item){
+    $("todayBody").innerHTML =
+      `<div id="todayTitle">${item.title}</div>` +
+      `<div id="todayMeta">Saved ${item.addedAt} · 1 of ${total - done} still waiting</div>` +
+      actionCard(item.title);
+    $("doneBtn").disabled = false; $("skipBtn").disabled = false;
+  } else {
+    $("todayBody").innerHTML = total
+      ? `<p class="empty">${total - done} favorites are still waiting. Draw one — just one.</p>`
+      : `<p class="empty">Add some favorites below, then draw today's one.</p>`;
+    $("doneBtn").disabled = true; $("skipBtn").disabled = true;
+  }
+
+  const list = $("list"); list.innerHTML = "";
+  $("listEmpty").style.display = total ? "none" : "block";
+  for (const i of [...state.items].reverse().slice(0, 50)){
+    const li = document.createElement("li");
+    if (i.done) li.className = "done";
+    li.innerHTML = `<span></span><span class="tag">${i.done ? "digested ✓" : "waiting"}</span>`;
+    li.firstChild.textContent = i.title;
+    list.appendChild(li);
+  }
+}
+
+$("addOneBtn").onclick = () => { if (addTitles([$("oneTitle").value])){ $("oneTitle").value=""; save(); } };
+$("addBulkBtn").onclick = () => { const n = addTitles($("bulk").value.split("\n")); $("bulk").value=""; save(); if(n) alert(`Imported ${n} favorites.`); };
+$("demoBtn").onclick = () => {
+  addTitles(["Verilog timing basics — setup & hold","How an LDO regulator actually works","Spaced repetition, explained with data","Prompt patterns for coding agents","ESP32 deep-sleep power budget","Reading a datasheet without drowning","Git rebase without fear","The Feynman technique in 10 minutes"]);
+  save();
+};
+$("drawBtn").onclick = draw;
+$("skipBtn").onclick = draw;
+$("doneBtn").onclick = markDone;
+render();
+</script>
+</body>
+</html>
